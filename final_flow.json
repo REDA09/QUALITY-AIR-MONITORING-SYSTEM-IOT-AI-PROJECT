@@ -1,0 +1,712 @@
+[
+    {
+        "id": "8432b37b2ac86c25",
+        "type": "tab",
+        "label": "Flux 1",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "inject1",
+        "type": "inject",
+        "z": "8432b37b2ac86c25",
+        "name": "Simuler capteurs",
+        "props": [],
+        "repeat": "15",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 0.1,
+        "topic": "",
+        "x": 120,
+        "y": 120,
+        "wires": [
+            [
+                "function1"
+            ]
+        ]
+    },
+    {
+        "id": "function1",
+        "type": "function",
+        "z": "8432b37b2ac86c25",
+        "name": "Générer données",
+        "func": "const co = parseFloat((Math.random() * 4).toFixed(1));\nconst no2 = Math.floor(Math.random() * 200);\nconst nox = Math.floor(Math.random() * 200);\nconst temperature = parseFloat((15 + Math.random() * 10).toFixed(1));\nconst humiditeRel = Math.floor(40 + Math.random() * 40);\nconst humiditeAbs = parseFloat((0.5 + Math.random() * 0.5).toFixed(2));\n\n// 1. Format API FastAPI\nconst payload_api = {\n    CO_GT: co,\n    NO2_GT: no2,\n    NOx_GT: nox,\n    T: temperature,\n    RH: humiditeRel,\n    AH: humiditeAbs\n};\n\n// 2. Pour dashboard + API\nmsg.payload = payload_api;\nmsg.capteurs = payload_api;\n\n// 3. Pour Adafruit IO\nmsg.adafruit_msgs = [\n    { topic: \"reda_wk99/feeds/air_co\", payload: co },\n    { topic: \"reda_wk99/feeds/air_no2\", payload: no2 },\n    { topic: \"reda_wk99/feeds/air_nox\", payload: nox },\n    { topic: \"reda_wk99/feeds/air_temp\", payload: temperature },\n    { topic: \"reda_wk99/feeds/air_rh\", payload: humiditeRel },\n    { topic: \"reda_wk99/feeds/air_ah\", payload: humiditeAbs },\n    {\n        topic: \"reda_wk99/feeds/air\",\n        payload: JSON.stringify({\n            co: co,\n            no2: no2,\n            nox: nox,\n            temperature: temperature,\n            humidite_relative: humiditeRel,\n            humidite_absolue: humiditeAbs\n        })\n    }\n];\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 190,
+        "y": 240,
+        "wires": [
+            [
+                "http1",
+                "c4c411c45a2ad476"
+            ]
+        ]
+    },
+    {
+        "id": "http1",
+        "type": "http request",
+        "z": "8432b37b2ac86c25",
+        "name": "Appel API FastAPI",
+        "method": "POST",
+        "ret": "obj",
+        "url": "http://localhost:8000/predict",
+        "headers": [],
+        "x": 390,
+        "y": 120,
+        "wires": [
+            [
+                "switch1",
+                "debug1",
+                "preparation_dashboard"
+            ]
+        ]
+    },
+    {
+        "id": "switch1",
+        "type": "switch",
+        "z": "8432b37b2ac86c25",
+        "name": "Si qualité = Mauvaise",
+        "property": "payload.qualite_air",
+        "propertyType": "msg",
+        "rules": [
+            {
+                "t": "eq",
+                "v": "Mauvaise",
+                "vt": "str"
+            }
+        ],
+        "checkall": "true",
+        "repair": false,
+        "outputs": 1,
+        "x": 660,
+        "y": 60,
+        "wires": [
+            [
+                "alert1",
+                "notification_dashboard"
+            ]
+        ]
+    },
+    {
+        "id": "alert1",
+        "type": "debug",
+        "z": "8432b37b2ac86c25",
+        "name": "🚨 ALERTE : Mauvaise qualité !",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 930,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "debug1",
+        "type": "debug",
+        "z": "8432b37b2ac86c25",
+        "name": "Résultat prédiction",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 650,
+        "y": 120,
+        "wires": []
+    },
+    {
+        "id": "preparation_dashboard",
+        "type": "function",
+        "z": "8432b37b2ac86c25",
+        "name": "Préparer données dashboard",
+        "func": "// Extraire les données des capteurs\nconst co = parseFloat(msg.capteurs.CO_GT);\nconst no2 = parseInt(msg.capteurs.NO2_GT);\nconst nox = parseInt(msg.capteurs.NOx_GT);\nconst temperature = parseFloat(msg.capteurs.T);\nconst humiditeRel = parseInt(msg.capteurs.RH);\nconst humiditeAbs = parseFloat(msg.capteurs.AH);\n\n// Déterminer la valeur numérique pour la jauge et la couleur\nlet valeurIndice = 0;\nlet couleur = \"#22bb33\";  // Vert par défaut (Bonne qualité)\n\nif (msg.payload.qualite_air === \"Moyenne\") {\n    valeurIndice = 1;\n    couleur = \"#f0ad4e\";  // Orange\n} else if (msg.payload.qualite_air === \"Mauvaise\") {\n    valeurIndice = 2;\n    couleur = \"#bb2124\";  // Rouge\n}\n\n// Créer messages pour chaque graphique et widget\nconst msgs = [\n    { payload: co, topic: \"CO_GT\" },                 // CO_GT (chart)\n    { payload: no2, topic: \"NO2_GT\" },                // NO2_GT (chart)\n    { payload: nox, topic: \"NOx_GT\" },                // NOx_GT (chart)\n    { payload: temperature, topic: \"T\" },             // T (chart)\n    { payload: humiditeRel, topic: \"RH\" },            // RH (chart)\n    { payload: humiditeAbs, topic: \"AH\" },            // AH (chart)\n    {\n        payload: msg.payload.qualite_air,            // Indicateur qualité texte\n        couleurQualite: couleur,\n        qualite: msg.payload.qualite_air\n    },\n    {\n        payload: valeurIndice,                      // Indicateur qualité gauge\n        couleurQualite: couleur\n    },\n    {\n        payload: [{\n            \"Polluant\": \"CO\",\n            \"Valeur\": co + \" ppm\",\n            \"Status\": msg.payload.qualite_air\n        }, {\n            \"Polluant\": \"NO2\",\n            \"Valeur\": no2 + \" ppb\",\n            \"Status\": msg.payload.qualite_air\n        }, {\n            \"Polluant\": \"NOx\",\n            \"Valeur\": nox + \" ppb\",\n            \"Status\": msg.payload.qualite_air\n        }],\n        couleurQualite: couleur\n    }\n];\n\n// Créer un résumé des données pour l'affichage en tableau\nconst resume = {\n    \"co\": co + \" ppm\",\n    \"no2\": no2 + \" ppb\",\n    \"nox\": nox + \" ppb\",\n    \"temperature\": temperature + \" °C\",\n    \"humidite\": humiditeRel + \" %\",\n    \"qualite\": msg.payload.qualite_air,\n    \"timestamp\": new Date().toLocaleTimeString()\n};\n\nmsg.resume = resume;\n\nreturn msgs;",
+        "outputs": 9,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 600,
+        "y": 280,
+        "wires": [
+            [
+                "chart_CO"
+            ],
+            [
+                "chart_NO2"
+            ],
+            [
+                "chart_NOx"
+            ],
+            [
+                "chart_Temp"
+            ],
+            [
+                "chart_RH"
+            ],
+            [
+                "chart_AH"
+            ],
+            [
+                "indicateur_qualite",
+                "text_qualite"
+            ],
+            [
+                "gauge_index"
+            ],
+            [
+                "table_polluants"
+            ]
+        ]
+    },
+    {
+        "id": "notification_dashboard",
+        "type": "ui_toast",
+        "z": "8432b37b2ac86c25",
+        "position": "top right",
+        "displayTime": "5",
+        "highlight": "red",
+        "sendall": true,
+        "outputs": 0,
+        "ok": "OK",
+        "cancel": "",
+        "raw": false,
+        "className": "",
+        "topic": "ALERTE QUALITÉ D'AIR",
+        "name": "Notification Alerte",
+        "x": 930,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "chart_CO",
+        "type": "ui_chart",
+        "z": "8432b37b2ac86c25",
+        "name": "Graphique CO",
+        "group": "dashboard_group_polluants",
+        "order": 1,
+        "width": "6",
+        "height": "4",
+        "label": "Monoxyde de carbone (CO)",
+        "chartType": "line",
+        "legend": "false",
+        "xformat": "HH:mm:ss",
+        "interpolate": "linear",
+        "nodata": "Chargement...",
+        "dot": false,
+        "ymin": "0",
+        "ymax": "5",
+        "removeOlder": "10",
+        "removeOlderPoints": "",
+        "removeOlderUnit": "60",
+        "cutout": 0,
+        "useOneColor": false,
+        "useUTC": false,
+        "colors": [
+            "#1f77b4",
+            "#aec7e8",
+            "#ff7f0e",
+            "#2ca02c",
+            "#98df8a",
+            "#d62728",
+            "#ff9896",
+            "#9467bd",
+            "#c5b0d5"
+        ],
+        "outputs": 1,
+        "useDifferentColor": false,
+        "x": 940,
+        "y": 180,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "chart_NO2",
+        "type": "ui_chart",
+        "z": "8432b37b2ac86c25",
+        "name": "Graphique NO2",
+        "group": "dashboard_group_polluants",
+        "order": 2,
+        "width": "6",
+        "height": "4",
+        "label": "Dioxyde d'azote (NO2)",
+        "chartType": "line",
+        "legend": "false",
+        "xformat": "HH:mm:ss",
+        "interpolate": "linear",
+        "nodata": "Chargement...",
+        "dot": false,
+        "ymin": "0",
+        "ymax": "200",
+        "removeOlder": "10",
+        "removeOlderPoints": "",
+        "removeOlderUnit": "60",
+        "cutout": 0,
+        "useOneColor": false,
+        "useUTC": false,
+        "colors": [
+            "#ff7f0e",
+            "#aec7e8",
+            "#ff7f0e",
+            "#2ca02c",
+            "#98df8a",
+            "#d62728",
+            "#ff9896",
+            "#9467bd",
+            "#c5b0d5"
+        ],
+        "outputs": 1,
+        "useDifferentColor": false,
+        "x": 960,
+        "y": 220,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "chart_NOx",
+        "type": "ui_chart",
+        "z": "8432b37b2ac86c25",
+        "name": "Graphique NOx",
+        "group": "dashboard_group_polluants",
+        "order": 3,
+        "width": "6",
+        "height": "4",
+        "label": "Oxydes d'azote (NOx)",
+        "chartType": "line",
+        "legend": "false",
+        "xformat": "HH:mm:ss",
+        "interpolate": "linear",
+        "nodata": "Chargement...",
+        "dot": false,
+        "ymin": "0",
+        "ymax": "200",
+        "removeOlder": "10",
+        "removeOlderPoints": "",
+        "removeOlderUnit": "60",
+        "cutout": 0,
+        "useOneColor": false,
+        "useUTC": false,
+        "colors": [
+            "#d62728",
+            "#aec7e8",
+            "#ff7f0e",
+            "#2ca02c",
+            "#98df8a",
+            "#d62728",
+            "#ff9896",
+            "#9467bd",
+            "#c5b0d5"
+        ],
+        "outputs": 1,
+        "useDifferentColor": false,
+        "x": 980,
+        "y": 260,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "chart_Temp",
+        "type": "ui_chart",
+        "z": "8432b37b2ac86c25",
+        "name": "Graphique Température",
+        "group": "dashboard_group_conditions",
+        "order": 1,
+        "width": "6",
+        "height": "4",
+        "label": "Température (°C)",
+        "chartType": "line",
+        "legend": "false",
+        "xformat": "HH:mm:ss",
+        "interpolate": "linear",
+        "nodata": "Chargement...",
+        "dot": false,
+        "ymin": "10",
+        "ymax": "30",
+        "removeOlder": "10",
+        "removeOlderPoints": "",
+        "removeOlderUnit": "60",
+        "cutout": 0,
+        "useOneColor": false,
+        "useUTC": false,
+        "colors": [
+            "#ff7f0e",
+            "#aec7e8",
+            "#ff7f0e",
+            "#2ca02c",
+            "#98df8a",
+            "#d62728",
+            "#ff9896",
+            "#9467bd",
+            "#c5b0d5"
+        ],
+        "outputs": 1,
+        "useDifferentColor": false,
+        "x": 950,
+        "y": 300,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "chart_RH",
+        "type": "ui_chart",
+        "z": "8432b37b2ac86c25",
+        "name": "Graphique HR",
+        "group": "dashboard_group_conditions",
+        "order": 2,
+        "width": "6",
+        "height": "4",
+        "label": "Humidité Relative (%)",
+        "chartType": "line",
+        "legend": "false",
+        "xformat": "HH:mm:ss",
+        "interpolate": "linear",
+        "nodata": "Chargement...",
+        "dot": false,
+        "ymin": "0",
+        "ymax": "100",
+        "removeOlder": "10",
+        "removeOlderPoints": "",
+        "removeOlderUnit": "60",
+        "cutout": 0,
+        "useOneColor": false,
+        "useUTC": false,
+        "colors": [
+            "#1f77b4",
+            "#aec7e8",
+            "#ff7f0e",
+            "#2ca02c",
+            "#98df8a",
+            "#d62728",
+            "#ff9896",
+            "#9467bd",
+            "#c5b0d5"
+        ],
+        "outputs": 1,
+        "useDifferentColor": false,
+        "x": 980,
+        "y": 340,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "chart_AH",
+        "type": "ui_chart",
+        "z": "8432b37b2ac86c25",
+        "name": "Graphique HA",
+        "group": "dashboard_group_conditions",
+        "order": 3,
+        "width": "6",
+        "height": "4",
+        "label": "Humidité Absolue (g/m³)",
+        "chartType": "line",
+        "legend": "false",
+        "xformat": "HH:mm:ss",
+        "interpolate": "linear",
+        "nodata": "Chargement...",
+        "dot": false,
+        "ymin": "0",
+        "ymax": "2",
+        "removeOlder": "10",
+        "removeOlderPoints": "",
+        "removeOlderUnit": "60",
+        "cutout": 0,
+        "useOneColor": false,
+        "useUTC": false,
+        "colors": [
+            "#2ca02c",
+            "#aec7e8",
+            "#ff7f0e",
+            "#2ca02c",
+            "#98df8a",
+            "#d62728",
+            "#ff9896",
+            "#9467bd",
+            "#c5b0d5"
+        ],
+        "outputs": 1,
+        "useDifferentColor": false,
+        "x": 940,
+        "y": 380,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "indicateur_qualite",
+        "type": "ui_text",
+        "z": "8432b37b2ac86c25",
+        "group": "dashboard_group_qualite",
+        "order": 1,
+        "width": "12",
+        "height": "1",
+        "name": "Titre Qualité",
+        "label": "",
+        "format": "<h1 style=\"text-align: center; margin-bottom: 0px; color: #1976D2;\">Monitoring de la Qualité de l'Air</h1>",
+        "layout": "row-spread",
+        "x": 950,
+        "y": 420,
+        "wires": []
+    },
+    {
+        "id": "text_qualite",
+        "type": "ui_text",
+        "z": "8432b37b2ac86c25",
+        "group": "dashboard_group_qualite",
+        "order": 2,
+        "width": "6",
+        "height": "2",
+        "name": "Texte Qualité",
+        "label": "",
+        "format": "<div style=\"text-align: center; padding: 10px; border-radius: 10px; background-color: #f8f9fa;\">\n  <div style=\"font-size: 18px; margin-bottom: 5px;\">État actuel :</div>\n  <div style=\"font-size: 28px; font-weight: bold; color: {{msg.couleurQualite}}; text-transform: uppercase;\">{{msg.payload}}</div>\n</div>",
+        "layout": "col-center",
+        "x": 930,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "id": "gauge_index",
+        "type": "ui_gauge",
+        "z": "8432b37b2ac86c25",
+        "name": "Jauge Qualité",
+        "group": "dashboard_group_qualite",
+        "order": 3,
+        "width": "6",
+        "height": "4",
+        "gtype": "compass",
+        "title": "Indice de Qualité",
+        "label": "Niveau",
+        "format": "{{msg.payload}}",
+        "min": 0,
+        "max": "2",
+        "colors": [
+            "#22bb33",
+            "#f0ad4e",
+            "#bb2124"
+        ],
+        "seg1": "0.7",
+        "seg2": "1.4",
+        "x": 920,
+        "y": 500,
+        "wires": []
+    },
+    {
+        "id": "table_polluants",
+        "type": "ui_table",
+        "z": "8432b37b2ac86c25",
+        "group": "dashboard_group_resume",
+        "name": "Tableau des polluants",
+        "order": 1,
+        "width": "12",
+        "height": "4",
+        "columns": [
+            {
+                "field": "Polluant",
+                "title": "Polluant",
+                "width": "30%",
+                "align": "center",
+                "formatter": "plaintext",
+                "formatterParams": {
+                    "target": "_blank"
+                }
+            },
+            {
+                "field": "Valeur",
+                "title": "Valeur",
+                "width": "30%",
+                "align": "center",
+                "formatter": "plaintext",
+                "formatterParams": {
+                    "target": "_blank"
+                }
+            },
+            {
+                "field": "Status",
+                "title": "Qualité",
+                "width": "40%",
+                "align": "center",
+                "formatter": "plaintext",
+                "formatterParams": {
+                    "target": "_blank"
+                }
+            }
+        ],
+        "outputs": 0,
+        "cts": false,
+        "x": 900,
+        "y": 540,
+        "wires": []
+    },
+    {
+        "id": "ui_card_horloge",
+        "type": "ui_template",
+        "z": "8432b37b2ac86c25",
+        "group": "dashboard_group_qualite",
+        "name": "Horloge",
+        "order": 4,
+        "width": "6",
+        "height": "2",
+        "format": "<div style=\"text-align: center; font-size: 20px; font-weight: bold;\">\n    <div id=\"date-time\"></div>\n</div>\n\n<script>\nfunction updateDateTime() {\n    const now = new Date();\n    const options = { \n        weekday: 'long', \n        year: 'numeric', \n        month: 'long', \n        day: 'numeric',\n        hour: '2-digit',\n        minute: '2-digit',\n        second: '2-digit'\n    };\n    document.getElementById('date-time').textContent = now.toLocaleDateString('fr-FR', options);\n}\n\nsetInterval(updateDateTime, 1000);\nupdateDateTime();\n</script>",
+        "storeOutMessages": true,
+        "fwdInMessages": true,
+        "resendOnRefresh": true,
+        "templateScope": "local",
+        "className": "",
+        "x": 840,
+        "y": 580,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "4ec2e6b05cd8ad27",
+        "type": "mqtt out",
+        "z": "8432b37b2ac86c25",
+        "name": "",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "6074973fee542c58",
+        "x": 590,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "id": "c4c411c45a2ad476",
+        "type": "function",
+        "z": "8432b37b2ac86c25",
+        "name": "Préparer MQTT Adafruit",
+        "func": "return msg.adafruit_msgs;",
+        "outputs": 7,
+        "timeout": "",
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 310,
+        "y": 380,
+        "wires": [
+            [
+                "4ec2e6b05cd8ad27"
+            ],
+            [
+                "4ec2e6b05cd8ad27"
+            ],
+            [
+                "4ec2e6b05cd8ad27"
+            ],
+            [
+                "4ec2e6b05cd8ad27"
+            ],
+            [
+                "4ec2e6b05cd8ad27"
+            ],
+            [
+                "4ec2e6b05cd8ad27"
+            ],
+            [
+                "4ec2e6b05cd8ad27"
+            ]
+        ]
+    },
+    {
+        "id": "dashboard_group_polluants",
+        "type": "ui_group",
+        "name": "Polluants",
+        "tab": "dashboard_tab",
+        "order": 2,
+        "disp": true,
+        "width": "12",
+        "collapse": false
+    },
+    {
+        "id": "dashboard_group_conditions",
+        "type": "ui_group",
+        "name": "Conditions Environnementales",
+        "tab": "dashboard_tab",
+        "order": 3,
+        "disp": true,
+        "width": "12",
+        "collapse": false
+    },
+    {
+        "id": "dashboard_group_qualite",
+        "type": "ui_group",
+        "name": "Qualité de l'Air",
+        "tab": "dashboard_tab",
+        "order": 1,
+        "disp": true,
+        "width": "12",
+        "collapse": false
+    },
+    {
+        "id": "dashboard_group_resume",
+        "type": "ui_group",
+        "name": "Résumé des Données",
+        "tab": "dashboard_tab",
+        "order": 4,
+        "disp": true,
+        "width": "12",
+        "collapse": false
+    },
+    {
+        "id": "6074973fee542c58",
+        "type": "mqtt-broker",
+        "name": "adafruitIO",
+        "broker": "io.adafruit.com",
+        "port": 1883,
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": 4,
+        "keepalive": 60,
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "dashboard_tab",
+        "type": "ui_tab",
+        "name": "Monitoring Qualité Air",
+        "icon": "dashboard",
+        "disabled": false,
+        "hidden": false
+    }
+]
